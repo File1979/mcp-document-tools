@@ -29,7 +29,11 @@ A FastMCP server exposing document-processing utilities as MCP tools.
 - `tools/` — one module per functional area, holding ordinary functions with no MCP imports. Tools are testable in isolation and know nothing about the server.
 - `tests/` — pytest suites that import functions from `tools/` directly and exercise them against binary fixtures in `tests/fixtures/`.
 
-The key structural point: **registration is decoupled from definition**. A function existing in `tools/` does not make it an MCP tool. `tools/document.py::binary_document_to_markdown` is implemented and tested but *not* registered in `main.py`; only `tools/math.py::add` is currently exposed. When adding or reviewing a tool, check both sides.
+The key structural point: **registration is decoupled from definition**. A function existing in `tools/` does not make it an MCP tool — it must also be passed to `mcp.tool()` in `main.py`. Two tools are currently exposed: `tools.math.add` and `tools.document.document_path_to_markdown`. `tests/test_server.py` asserts the registered tool names, so a tool that is implemented but never wired up fails the suite.
+
+`tools.document.binary_document_to_markdown` is deliberately *not* registered. Its first parameter is `bytes`, and MCP arguments cross the wire as JSON, where pydantic coerces a string by UTF-8 encoding it — which corrupts any real docx or pdf payload. It stays an internal helper that `document_path_to_markdown` delegates to. Exposing a bytes-in path would need a base64-decoding wrapper.
+
+Tools in `tools/document.py` **return** failures as strings prefixed `Error:` rather than raising, so a caller gets one error convention to check. The extension allowlist (`SUPPORTED_EXTENSIONS`) is load-bearing, not defensive: markitdown does not reject unknown extensions, it falls back to decoding the file as plain text and returns garbage that looks like a successful conversion.
 
 Document conversion is delegated to `markitdown` (`MarkItDown().convert()`), which takes a file-like object plus a `StreamInfo(extension=...)` hint rather than a path — so tools accept raw `bytes` and wrap them in `BytesIO`. Format support comes from the `markitdown[docx,pdf]` extras in `pyproject.toml`; adding a new format means adding the corresponding extra.
 
